@@ -27,6 +27,23 @@ choice
 	prompt "MX5 board select"
 	optional
 
+config TARGET_CRESTRON_XX50
+	bool "Support Crestron xx50 panels (TSW-1050, TSS-752)"
+	select BOARD_EARLY_INIT_F
+	select MX5_KEEP_ROM_CLOCKS
+	select BOARD_LATE_INIT
+	select DM
+	select DM_GPIO
+	select DM_I2C
+	select DM_MMC
+	select DM_SERIAL
+	select MMC
+	select MX53
+	imply CMD_DM
+	help
+	  Crestron xx50 touch panels with the i.MX53: the TSW-1050 and the
+	  TSS-752. The board code is in board/crestron/xx50.
+
 config TARGET_KP_IMX53
 	bool "Support K+P imx53 board"
 	select BOARD_LATE_INIT
@@ -80,6 +97,7 @@ config SYS_SOC
 	default "mx5"
 
 source "board/beckhoff/mx53cx9020/Kconfig"
+source "board/crestron/xx50/Kconfig"
 source "board/nxp/mx51evk/Kconfig"
 source "board/nxp/mx53loco/Kconfig"
 source "board/ge/mx53ppd/Kconfig"

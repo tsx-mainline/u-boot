@@ -1,0 +1,8 @@
+CRESTRON XX50 BOARD
+M:	unex <7575866+unex@users.noreply.github.com>
+S:	Maintained
+F:	board/crestron/xx50/
+F:	include/configs/crestron_xx50.h
+F:	configs/crestron_xx50_defconfig
+F:	arch/arm/dts/imx53-crestron-xx50.dts
+F:	arch/arm/dts/imx53-crestron-xx50-u-boot.dtsi

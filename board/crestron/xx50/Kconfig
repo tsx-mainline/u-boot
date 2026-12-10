@@ -1,0 +1,61 @@
+if TARGET_CRESTRON_XX50
+
+config SYS_BOARD
+	default "xx50"
+
+config SYS_VENDOR
+	default "crestron"
+
+config SYS_SOC
+	default "mx5"
+
+config SYS_CONFIG_NAME
+	default "crestron_xx50"
+
+choice
+	prompt "DDR setup (DCD) of the panel"
+	default CRESTRON_XX50_DDR_TSW1050
+	help
+	  The i.MX53 boot ROM runs the DCD of u-boot.imx before U-Boot
+	  starts. Each value set comes from the stock card of that model.
+	  One U-Boot binary holds one set.
+
+config CRESTRON_XX50_DDR_TSW1050
+	bool "TSW-1050"
+	help
+	  The DCD of the stock TSW-1050 card. A TSW-1050 boots with it at
+	  the DDR rate of the boot ROM (MX5_KEEP_ROM_CLOCKS).
+
+config CRESTRON_XX50_DDR_TSS752
+	bool "TSS-752 (not tested with this U-Boot)"
+	help
+	  The DCD of the stock TSS-752 card. Not tested with this U-Boot
+	  on a TSS-752.
+
+config CRESTRON_XX50_DDR_SAFE
+	bool "Conservative proposal for other models (not tested)"
+	help
+	  The longer timings of the two known sets. Not tested on any
+	  panel. The delay lines and the DQS gating depend on the board:
+	  prefer a set made from the stock card of the panel
+	  (dcd2imximage.py of the tsx-xx50-linux repository).
+
+endchoice
+
+config CRESTRON_XX50_MODEL
+	string "Default model (tsx_model)"
+	default "tsw1050" if CRESTRON_XX50_DDR_TSW1050
+	default "tss752" if CRESTRON_XX50_DDR_TSS752
+	default ""
+	help
+	  The model when the environment has no tsx_model. It selects the
+	  board GPIOs in the board code and the device tree name
+	  imx53-crestron-<model>.dtb. An empty or unknown model drives no
+	  board GPIO.
+
+config IMX_CONFIG
+	default "board/crestron/xx50/imximage-tsw1050.cfg" if CRESTRON_XX50_DDR_TSW1050
+	default "board/crestron/xx50/imximage-tss752.cfg" if CRESTRON_XX50_DDR_TSS752
+	default "board/crestron/xx50/imximage-safe.cfg"
+
+endif
