@@ -13,38 +13,38 @@ config SYS_CONFIG_NAME
 	default "crestron_xx50"
 
 choice
-	prompt "DDR setup (DCD) of the panel"
-	default CRESTRON_XX50_DDR_TSW1050
+	prompt "DDR setup (DCD) of the panels"
+	default CRESTRON_XX50_DDR_COMMON
 	help
 	  The i.MX53 boot ROM runs the DCD of u-boot.imx before U-Boot
-	  starts. Each value set comes from the stock card of that model.
-	  One U-Boot binary holds one set.
+	  starts. One U-Boot binary holds one set. The common set serves
+	  all models. The other sets are the DCDs of the stock cards of one
+	  model, for a comparison on that model.
+
+config CRESTRON_XX50_DDR_COMMON
+	bool "Common set for all models"
+	help
+	  The longer timings of the two known sets and delay lines between
+	  them. Tested on a TSS-752 and a TSW-1050 at the DDR rate of the
+	  boot ROM (MX5_KEEP_ROM_CLOCKS).
 
 config CRESTRON_XX50_DDR_TSW1050
-	bool "TSW-1050"
+	bool "TSW-1050 only"
 	help
-	  The DCD of the stock TSW-1050 card. A TSW-1050 boots with it at
-	  the DDR rate of the boot ROM (MX5_KEEP_ROM_CLOCKS).
+	  The DCD of the stock TSW-1050 card, for a comparison on a
+	  TSW-1050. Other models may not boot with it.
 
 config CRESTRON_XX50_DDR_TSS752
-	bool "TSS-752 (not tested with this U-Boot)"
+	bool "TSS-752 only"
 	help
-	  The DCD of the stock TSS-752 card. Not tested with this U-Boot
-	  on a TSS-752.
-
-config CRESTRON_XX50_DDR_SAFE
-	bool "Conservative proposal for other models (not tested)"
-	help
-	  The longer timings of the two known sets. Not tested on any
-	  panel. The delay lines and the DQS gating depend on the board:
-	  prefer a set made from the stock card of the panel
-	  (dcd2imximage.py of the tsx-xx50-linux repository).
+	  The DCD of the stock TSS-752 card, for a comparison on a
+	  TSS-752. Other models may not boot with it.
 
 endchoice
 
 config IMX_CONFIG
 	default "board/crestron/xx50/imximage-tsw1050.cfg" if CRESTRON_XX50_DDR_TSW1050
 	default "board/crestron/xx50/imximage-tss752.cfg" if CRESTRON_XX50_DDR_TSS752
-	default "board/crestron/xx50/imximage-safe.cfg"
+	default "board/crestron/xx50/imximage-common.cfg"
 
 endif
