@@ -396,7 +396,21 @@ ENTRY(lowlevel_init)
 
 	init_m4if
 
+#if defined(CONFIG_MX5_KEEP_ROM_CLOCKS)
+	/* Keep the PLLs and dividers of the boot ROM. Turn on all gates. */
+	ldr r0, =CCM_BASE_ADDR
+	ldr r1, =0xFFFFFFFF
+	str r1, [r0, #CLKCTL_CCGR0]
+	str r1, [r0, #CLKCTL_CCGR1]
+	str r1, [r0, #CLKCTL_CCGR2]
+	str r1, [r0, #CLKCTL_CCGR3]
+	str r1, [r0, #CLKCTL_CCGR4]
+	str r1, [r0, #CLKCTL_CCGR5]
+	str r1, [r0, #CLKCTL_CCGR6]
+	str r1, [r0, #CLKCTL_CCGR7]
+#else
 	init_clock
+#endif
 
 	mov pc, r10
 ENDPROC(lowlevel_init)

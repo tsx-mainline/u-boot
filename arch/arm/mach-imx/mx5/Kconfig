@@ -14,6 +14,15 @@ config MX53
 	bool
 	select ARM_CORTEX_A8_CVE_2017_5715
 
+config MX5_KEEP_ROM_CLOCKS
+	bool
+	depends on MX53
+	help
+	  lowlevel_init.S does not program the PLLs and the clock dividers:
+	  the CPU, the buses and the DDR keep the rates of the boot ROM. It
+	  only turns on all clock gates. Use it when the DDR setup (DCD) of
+	  the board is known to work at the rates of the boot ROM only.
+
 choice
 	prompt "MX5 board select"
 	optional
