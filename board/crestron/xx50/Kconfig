@@ -42,17 +42,6 @@ config CRESTRON_XX50_DDR_SAFE
 
 endchoice
 
-config CRESTRON_XX50_MODEL
-	string "Default model (tsx_model)"
-	default "tsw1050" if CRESTRON_XX50_DDR_TSW1050
-	default "tss752" if CRESTRON_XX50_DDR_TSS752
-	default ""
-	help
-	  The model when the environment has no tsx_model. It selects the
-	  board GPIOs in the board code and the device tree name
-	  imx53-crestron-<model>.dtb. An empty or unknown model drives no
-	  board GPIO.
-
 config IMX_CONFIG
 	default "board/crestron/xx50/imximage-tsw1050.cfg" if CRESTRON_XX50_DDR_TSW1050
 	default "board/crestron/xx50/imximage-tss752.cfg" if CRESTRON_XX50_DDR_TSS752

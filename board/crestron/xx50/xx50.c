@@ -9,15 +9,16 @@
  * shows that U-Boot runs. The kernel shows its own text on the LCD.
  *
  * One binary runs one DDR setup (the DCD of CONFIG_IMX_CONFIG). The model
- * table below holds what U-Boot itself must do on each model. The
- * environment variable tsx_model selects the entry. Its default is
- * CONFIG_CRESTRON_XX50_MODEL. For an unknown model, U-Boot does only the
- * SoC setup that both Crestron boot loaders do, drives no board GPIO and
- * boots the device tree of that model if the card has one.
+ * comes from the product straps at run time (GPIO6_7..12). The table below
+ * holds what U-Boot itself must do on each known model. For an unknown
+ * model, U-Boot does only the SoC setup that both Crestron boot loaders
+ * do, drives no board GPIO and boots the device tree of that model if the
+ * card has one.
  *
  * Tags in the comments:
  *   EBOOT    decoded from the boot loader of the TSW-1050 (Windows CE)
  *   UBOOT752 decoded from the stock U-Boot of the TSS-752 (Android)
+ *   VENDOR   decoded from the vendor Linux kernel 3.0.15 of the family
  *   DTS      from the Linux device trees imx53-crestron-<model>.dts
  *   MX53LOCO as on the Freescale i.MX53 QSB (mx53loco)
  */
@@ -37,16 +38,17 @@
 #include <asm/arch/iomux-mx53.h>
 #include <asm/arch/sys_proto.h>
 #include <asm/mach-imx/iomux-v3.h>
+#include <asm/unaligned.h>
 #include <linux/delay.h>
 #include <linux/string.h>
-#include <asm/unaligned.h>
 
 DECLARE_GLOBAL_DATA_PTR;
 
-#define M4IF_BASE		0x63fd8000
 #define IOMUXC_GPR1		(IOMUXC_BASE_ADDR + 0x004)
 #define AIPS_OPACR(base, n)	((base) + 0x40 + 4 * (n))
 #define WDOG_WMCR(base)		((base) + 0x08)
+#define GPIO_GDIR(base)		((base) + 0x04)
+#define GPIO_PSR(base)		((base) + 0x08)
 
 #define PWM_CR			0x00
 #define PWM_SAR			0x0c
@@ -70,8 +72,9 @@ struct xx50_step {
 };
 
 struct xx50_model {
-	const char *name;		/* the value of tsx_model */
-	const char *title;
+	unsigned int id;		/* the product straps */
+	const char *name;		/* tsx_model */
+	const char *product;		/* product_name of a new environment */
 	u32 m4if_48_clear;		/* bits of M4IF 0x48 to clear */
 	/* FEC power, in order. The PHY reset follows. */
 	const struct xx50_step *fec_pwr;
@@ -85,6 +88,13 @@ struct xx50_model {
 	const struct xx50_step *backlight;
 	int n_backlight;
 	iomux_v3_cfg_t pwm_pad;
+};
+
+/* TSS-752 (vendor board path TSM750) */
+static const struct xx50_step tss752_fec_pwr[] = {
+	/* GPIO1_2 low for 100 ms, then high for 100 ms (UBOOT752) */
+	{ MX53_PAD_GPIO_2__GPIO1_2, IMX_GPIO_NR(1, 2), 0, 100 },
+	{ MX53_PAD_GPIO_2__GPIO1_2, IMX_GPIO_NR(1, 2), 1, 100 },
 };
 
 /* TSW-1050 */
@@ -102,26 +112,32 @@ static const struct xx50_step tsw1050_backlight[] = {
 	{ MX53_PAD_PATA_CS_1__GPIO7_10, IMX_GPIO_NR(7, 10), 0, 0 },
 };
 
-/* TSS-752: NOT TESTED with this U-Boot. */
-static const struct xx50_step tss752_fec_pwr[] = {
-	/* GPIO1_2 low for 100 ms, then high for 100 ms (UBOOT752) */
-	{ MX53_PAD_GPIO_2__GPIO1_2, IMX_GPIO_NR(1, 2), 0, 100 },
-	{ MX53_PAD_GPIO_2__GPIO1_2, IMX_GPIO_NR(1, 2), 1, 100 },
-};
-
-static const struct xx50_step tss752_backlight[] = {
-	/* "disp1-bklt_en_3v3" GPIO1_13 high (DTS) */
-	{ MX53_PAD_SD2_DATA2__GPIO1_13, IMX_GPIO_NR(1, 13), 1, 0 },
-};
-
+/*
+ * The TSS-752 gets no early backlight: U-Boot does not power its LCD, and
+ * a lit LCD with no power shows white. The ramdisk of the card shows the
+ * boot splash about 1.5 s after the kernel starts.
+ */
 static const struct xx50_model xx50_models[] = {
 	{
+		.id = 0x26,
+		.name = "tss752",
+		.product = "TSS-752",
+		.m4if_48_clear = BIT(9) | BIT(8),		/* UBOOT752 */
+		.fec_pwr = tss752_fec_pwr,
+		.n_fec_pwr = ARRAY_SIZE(tss752_fec_pwr),
+		/* "fec-rst" GPIO7_6, 1 ms low (DTS) */
+		.phy_rst_pad = MX53_PAD_PATA_DA_0__GPIO7_6,
+		.phy_rst_gpio = IMX_GPIO_NR(7, 6),
+		.phy_rst_us = 1000,
+		.phy_rst_post_ms = 10,
+	},
+	{
+		.id = 0x2f,
 		.name = "tsw1050",
-		.title = "Crestron TSW-1050",
+		.product = "TSW-1050",
 		.m4if_48_clear = BIT(23),			/* EBOOT */
 		.fec_pwr = tsw1050_fec_pwr,
 		.n_fec_pwr = ARRAY_SIZE(tsw1050_fec_pwr),
-		/* "fec-rst" GPIO7_6, 1 ms low (DTS) */
 		.phy_rst_pad = MX53_PAD_PATA_DA_0__GPIO7_6,
 		.phy_rst_gpio = IMX_GPIO_NR(7, 6),
 		.phy_rst_us = 1000,
@@ -130,41 +146,68 @@ static const struct xx50_model xx50_models[] = {
 		.n_backlight = ARRAY_SIZE(tsw1050_backlight),
 		.pwm_pad = MX53_PAD_GPIO_1__PWM2_PWMO,
 	},
-	{
-		.name = "tss752",
-		.title = "Crestron TSS-752 (not tested)",
-		.m4if_48_clear = BIT(9) | BIT(8),		/* UBOOT752 */
-		.fec_pwr = tss752_fec_pwr,
-		.n_fec_pwr = ARRAY_SIZE(tss752_fec_pwr),
-		.phy_rst_pad = MX53_PAD_PATA_DA_0__GPIO7_6,
-		.phy_rst_gpio = IMX_GPIO_NR(7, 6),
-		.phy_rst_us = 1000,
-		.phy_rst_post_ms = 10,
-		.backlight = tss752_backlight,
-		.n_backlight = ARRAY_SIZE(tss752_backlight),
-		.pwm_pad = MX53_PAD_GPIO_1__PWM2_PWMO,
-	},
 };
 
-static const struct xx50_model *xx50_find(const char *name)
+/* The other product IDs of the vendor kernel (VENDOR getProductID) */
+static const struct {
+	unsigned int id;
+	const char *name;
+} xx50_vendor_ids[] = {
+	{ 0x32, "TSC731" }, { 0x33, "TSC730" }, { 0x37, "TSW550" },
+	{ 0x3a, "TSW731" }, { 0x3b, "TSW730" }, { 0x3c, "TST900" },
+	{ 0x3d, "TST600" }, { 0x3e, "TSW750" }, { 0x3f, "TSR300" },
+};
+
+static unsigned int xx50_product_id, xx50_product_rev;
+static const struct xx50_model *xx50_model;
+
+/*
+ * The product straps (VENDOR mx53_loco_io_init, getProductID): the ID
+ * on GPIO6_7..12 (bit 0 first), the revision on GPIO6_13..16. The pads
+ * keep their reset pad control (100 kOhm pull-up), as in the vendor
+ * kernel. Read from Linux: TSS-752 0x26, TSW-1050 0x2f, revision 0 on
+ * both, with the reset mux (GPIO) and the reset pad control.
+ */
+static const iomux_v3_cfg_t xx50_strap_pads[] = {
+	MX53_PAD_NANDF_CLE__GPIO6_7,
+	MX53_PAD_NANDF_ALE__GPIO6_8,
+	MX53_PAD_NANDF_WP_B__GPIO6_9,
+	MX53_PAD_NANDF_RB0__GPIO6_10,
+	MX53_PAD_NANDF_CS0__GPIO6_11,
+	MX53_PAD_NANDF_WE_B__GPIO6_12,
+	MX53_PAD_NANDF_RE_B__GPIO6_13,
+	MX53_PAD_NANDF_CS1__GPIO6_14,
+	MX53_PAD_NANDF_CS2__GPIO6_15,
+	MX53_PAD_NANDF_CS3__GPIO6_16,
+};
+
+static void xx50_read_straps(void)
+{
+	u32 psr;
+	int i;
+
+	imx_iomux_v3_setup_multiple_pads(xx50_strap_pads,
+					 ARRAY_SIZE(xx50_strap_pads));
+	clrbits_le32(GPIO_GDIR(GPIO6_BASE_ADDR), GENMASK(16, 7));
+	udelay(10);
+	psr = readl(GPIO_PSR(GPIO6_BASE_ADDR));
+	xx50_product_id = (psr >> 7) & 0x3f;
+	xx50_product_rev = (psr >> 13) & 0xf;
+
+	xx50_model = NULL;
+	for (i = 0; i < ARRAY_SIZE(xx50_models); i++)
+		if (xx50_models[i].id == xx50_product_id)
+			xx50_model = &xx50_models[i];
+}
+
+static const char *xx50_vendor_name(unsigned int id)
 {
 	int i;
 
-	for (i = 0; name && i < ARRAY_SIZE(xx50_models); i++)
-		if (!strcmp(name, xx50_models[i].name))
-			return &xx50_models[i];
-	return NULL;
-}
-
-/*
- * Hook: find the model at run time. The product ID is not found yet (the
- * candidates are the board EEPROM M24M01 on I2C2 0x54 and GPIO straps;
- * the IIM fuses of a TSW-1050 show no clear product ID). Return NULL: the
- * build-time default applies.
- */
-static const char *xx50_detect_model(void)
-{
-	return NULL;
+	for (i = 0; i < ARRAY_SIZE(xx50_vendor_ids); i++)
+		if (xx50_vendor_ids[i].id == id)
+			return xx50_vendor_ids[i].name;
+	return "not known";
 }
 
 /*
@@ -200,13 +243,11 @@ static int xx50_eeprom_mac(u8 *mac)
  * SoC setup that the Crestron boot loaders do and mainline U-Boot does
  * not. lowlevel_init.S sets AIPS MPROT and, with MX5_KEEP_ROM_CLOCKS, keeps
  * the clocks of the boot ROM and turns on all CCGR gates (EBOOT and
- * UBOOT752 also end with all gates on).
- * The M4IF 0x48 bits use the build-time model: the M4IF goes with the DDR
- * setup of this binary.
+ * UBOOT752 also end with all gates on). The M4IF 0x48 bits depend on the
+ * model: board_init() sets them.
  */
 static void xx50_soc_init(void)
 {
-	const struct xx50_model *m = xx50_find(CONFIG_CRESTRON_XX50_MODEL);
 	int i;
 
 	/* AIPS OPACR0-4 = 0: no supervisor-only peripherals (EBOOT) */
@@ -215,10 +256,8 @@ static void xx50_soc_init(void)
 		writel(0, AIPS_OPACR(AIPS2_BASE_ADDR, i));
 	}
 	/* M4IF 0x40 bits 15-0 = 0x2222, 0x44 |= 0x77 (EBOOT, UBOOT752) */
-	clrsetbits_le32(M4IF_BASE + 0x40, 0xffff, 0x2222);
-	setbits_le32(M4IF_BASE + 0x44, 0x77);
-	if (m && m->m4if_48_clear)
-		clrbits_le32(M4IF_BASE + 0x48, m->m4if_48_clear);
+	clrsetbits_le32(M4IF_BASE_ADDR + 0x40, 0xffff, 0x2222);
+	setbits_le32(M4IF_BASE_ADDR + 0x44, 0x77);
 	/* IOMUXC GPR1 bits 16-12 = 0b10100 (EBOOT, UBOOT752) */
 	clrsetbits_le32(IOMUXC_GPR1, 0x1f << 12, 0x14 << 12);
 	/*
@@ -256,6 +295,8 @@ static void xx50_pwm2_half(void)
 
 static void xx50_backlight_on(const struct xx50_model *m)
 {
+	if (!m->n_backlight)
+		return;
 	imx_iomux_v3_setup_pad(m->pwm_pad);
 	xx50_pwm2_half();
 	xx50_steps(m->backlight, m->n_backlight, "backlight");
@@ -344,38 +385,30 @@ int board_early_init_f(void)
 int board_init(void)
 {
 	gd->bd->bi_boot_params = PHYS_SDRAM_1 + 0x100;
+	xx50_read_straps();
+	if (xx50_model && xx50_model->m4if_48_clear)
+		clrbits_le32(M4IF_BASE_ADDR + 0x48, xx50_model->m4if_48_clear);
 	return 0;
 }
 
 /* After the env, before the network (initr_net). */
 int board_late_init(void)
 {
-	const char *env = env_get("tsx_model");
-	const struct xx50_model *m;
-	char name[32], buf[64];
+	const struct xx50_model *m = xx50_model;
+	char buf[64];
 
-	if (env && *env) {
-		strlcpy(name, env, sizeof(name));
-	} else {
-		env = xx50_detect_model();
-		strlcpy(name, env ? env : CONFIG_CRESTRON_XX50_MODEL, sizeof(name));
-		env_set("tsx_model", name);
-	}
-	if (!env_get("fdtfile")) {
-		snprintf(buf, sizeof(buf), "imx53-crestron-%s.dtb", name);
+	env_set("tsx_model", m ? m->name : "unknown");
+	snprintf(buf, sizeof(buf), "0x%02x rev %u (%s)", xx50_product_id,
+		 xx50_product_rev, m ? m->product : xx50_vendor_name(xx50_product_id));
+	env_set("tsx_product_id", buf);
+	if (m && !env_get("fdtfile")) {
+		snprintf(buf, sizeof(buf), "imx53-crestron-%s.dtb", m->name);
 		env_set("fdtfile", buf);
 	}
-	m = xx50_find(name);
 	if (m) {
 		xx50_backlight_on(m);
 		xx50_fec_power(m);
 	}
-	if (strcmp(name, CONFIG_CRESTRON_XX50_MODEL))
-		env_set("tsx_ddr_warning",
-			"the model is not the model of the DDR setup of this U-Boot");
-	snprintf(buf, sizeof(buf), "%s, DDR setup %s", m ? m->title : "unknown model",
-		 *CONFIG_CRESTRON_XX50_MODEL ? CONFIG_CRESTRON_XX50_MODEL : "safe");
-	env_set("tsx_board", buf);
 	xx50_pmic();
 	xx50_mac();
 	return 0;
@@ -383,7 +416,6 @@ int board_late_init(void)
 
 int checkboard(void)
 {
-	printf("Board: Crestron xx50, DDR setup %s\n",
-	       *CONFIG_CRESTRON_XX50_MODEL ? CONFIG_CRESTRON_XX50_MODEL : "safe");
+	puts("Board: Crestron xx50\n");
 	return 0;
 }
